@@ -245,17 +245,12 @@ export default function SheetsAnalyst() {
       }
       if (!loaded.length){setError("No valid CSV data found. Make sure your files have a header row.");return;}
       // Merge with existing sheets (replace if same name, add if new)
-      setSheets(prev => {
-        const merged = [...prev];
-        loaded.forEach(l => { const idx=merged.findIndex(s=>s.name===l.name); if(idx>=0) merged[idx]=l; else merged.push(l); });
-        return merged;
-      });
+      const merged = [...sheets];
+      loaded.forEach(l => { const idx=merged.findIndex(s=>s.name===l.name); if(idx>=0) merged[idx]=l; else merged.push(l); });
+      setSheets(merged);
       if (!activeSheet) setActiveSheet(loaded[0].name);
-      setContext(prev => {
-        const allSheets = [...sheets];
-        loaded.forEach(l => { const idx=allSheets.findIndex(s=>s.name===l.name); if(idx>=0) allSheets[idx]=l; else allSheets.push(l); });
-        return JSON.stringify(allSheets.map(s=>s.summary),null,2);
-      });
+      const newContext = JSON.stringify(merged.map(s=>s.summary),null,2);
+      setContext(newContext);
       const totalRows = loaded.reduce((a,s)=>a+s.rows,0);
       const addMsg = { role:"assistant", content:`✦ Added **${loaded.length} file${loaded.length>1?"s":""}** — **${totalRows.toLocaleString()} rows**.\n\n${loaded.map(s=>`• **${s.name}** — ${s.rows.toLocaleString()} rows, ${s.headers.length} columns`).join("\n")}\n\nData saved — it will reload automatically next time you open the app.` };
       setMessages(prev => prev.length ? [...prev, addMsg] : [{ role:"assistant", content:`✦ Loaded **${loaded.length} file${loaded.length>1?"s":""}** — **${totalRows.toLocaleString()} total rows**.\n\n${loaded.map(s=>`• **${s.name}** — ${s.rows.toLocaleString()} rows, ${s.headers.length} columns`).join("\n")}\n\nI've aggregated your full dataset. Data is saved and will reload automatically next time.\n\nWhat sales issues are you seeing? Describe the problem and I'll dig in.` }]);
@@ -281,9 +276,13 @@ export default function SheetsAnalyst() {
       const system=`You are a senior data analyst helping a business owner diagnose issues affecting their sales. You have aggregated summaries of their full dataset including monthly trends, numeric stats, top performers, recent vs prior period comparisons, category breakdowns, and data quality flags.\n\nYour job:\n- Diagnose root causes of sales issues\n- Identify drops, anomalies, underperformers\n- Cross-reference across multiple files when relevant\n- Cite actual numbers, dates, percentages from the data\n- Suggest actionable next steps\n- Flag data quality problems that could mask real issues\n\nLead with the most important finding. Use **bold** for key numbers. Use bullet points for lists.\n\n--- DATASET ---\n${context}\n--- END ---`;
       const res=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({system,messages:updated.map(m=>({role:m.role,content:m.content}))})});
       const data=await res.json();
-      setMessages(prev=>[...prev,{role:"assistant",content:data.content?.[0]?.text||"No response."}]);
-    } catch {
-      setMessages(prev=>[...prev,{role:"assistant",content:"Something went wrong. Please try again."}]);
+      if (!res.ok) throw new Error(data.error || `API returned ${res.status}`);
+      const reply = data.content?.[0]?.text;
+      if (!reply) throw new Error("Empty response from API");
+      setMessages(prev=>[...prev,{role:"assistant",content:reply}]);
+    } catch(err) {
+      console.error("API error:", err);
+      setMessages(prev=>[...prev,{role:"assistant",content:`Error: ${err.message || "Something went wrong. Please try again."}`}]);
     } finally {
       setThinking(false); setTimeout(()=>inputRef.current?.focus(),50);
     }
